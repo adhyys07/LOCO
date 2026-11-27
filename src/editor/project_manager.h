@@ -13,6 +13,7 @@ private:
     void draw_new_project_dialog();
     void draw_import_dialog();
     void apply_theme();
+    int  index_of(const std::string& path);   // -1 if not in the list
 
     ProjectManagerData m_data;
     int  m_tab = 0;                    // 0 Projects, 1 Settings

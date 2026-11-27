@@ -74,6 +74,7 @@ void Engine::run() {
     double accumulator = 0.0;
     Uint64 prevTicks = SDL_GetPerformanceCounter();
     const double perfFreq = (double)SDL_GetPerformanceFrequency();
+    const Color kGameClear(0.11f, 0.11f, 0.13f, 1.0f);
 
     while (m_running) {
         Uint64 nowTicks = SDL_GetPerformanceCounter();
@@ -85,48 +86,48 @@ void Engine::run() {
         Input::beginFrame();
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
-#ifdef LOCO_EDITOR_ENABLED
-            if (m_editorEnabled) m_editor.process_event(event);
-#endif
             if (event.type == SDL_QUIT) m_running = false;
-            if (event.type == SDL_WINDOWEVENT &&
-                event.window.event == SDL_WINDOWEVENT_RESIZED) {
-                m_width = event.window.data1;
-                m_height = event.window.data2;
+#ifdef LOCO_EDITOR_ENABLED
+            if (m_editorEnabled) {
+                m_editor.process_event(event);
+                // Key-downs reach the game only while the Viewport is focused
+                // and no widget is taking keyboard input. Key-ups always pass
+                // through so a key held while focus changes can't get stuck.
+                if (event.type == SDL_KEYDOWN && !m_editor.game_wants_keyboard())
+                    continue;
             }
+#endif
             Input::handleEvent(event);
         }
-        if (Input::isPressed(SDLK_ESCAPE)) m_running = false;
-
-        if (m_editorEnabled) m_editor.draw(m_tree, *m_framebuffer);
+        if (!m_editorEnabled && Input::isPressed(SDLK_ESCAPE)) m_running = false;
 
         while (accumulator >= FIXED_DT) {
             m_tree.process((float)FIXED_DT);
             accumulator -= FIXED_DT;
         }
 
+        int dw = 1, dh = 1;
+        SDL_GL_GetDrawableSize(m_window, &dw, &dh);
+
 #ifdef LOCO_EDITOR_ENABLED
         if (m_editorEnabled) {
-            // Game renders into the framebuffer, sized to the Viewport panel.
-            int vw = m_editor.viewport_width();
-            int vh = m_editor.viewport_height();
-            m_framebuffer->resize(vw, vh);
-            m_server->set_viewport(vw, vh);
+            m_framebuffer->resize(m_editor.viewport_width(), m_editor.viewport_height());
             m_framebuffer->bind();
-            m_server->clear_screen(Color(0.11f, 0.11f, 0.13f, 1.0f));
+            m_server->set_viewport(m_framebuffer->width(), m_framebuffer->height());
+            m_server->clear_screen(kGameClear);
             m_tree.render(*m_server);
             m_framebuffer->unbind();
 
-            glViewport(0, 0, m_width, m_height);
+            m_editor.draw(m_tree, *m_framebuffer);
+            glViewport(0, 0, dw, dh);
             glClearColor(0.06f, 0.06f, 0.07f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT);
             m_editor.render();
         } else
 #endif
         {
-            m_server->set_viewport(m_width, m_height);
-            glViewport(0, 0, m_width, m_height);
-            m_server->clear_screen(Color(0.11f, 0.11f, 0.13f, 1.0f));
+            m_server->set_viewport(dw, dh);
+            m_server->clear_screen(kGameClear);
             m_tree.render(*m_server);
         }
 

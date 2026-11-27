@@ -21,6 +21,7 @@ public:
     void log(const std::string& msg);
     int viewport_width() const  { return m_viewportW; }
     int viewport_height() const { return m_viewportH; }
+    bool game_wants_keyboard() const;
 
 private:
     void draw_menu_bar(SceneTree& tree);
@@ -32,8 +33,12 @@ private:
     void draw_viewport_panel(Framebuffer& fb);
     void draw_output_panel();
     void draw_add_node_dialog();
+    void  duplicate_node(Node* node);
+    void  apply_pending_edits();
 
     Node* create_node_by_type(const char* type);
+    Node* m_pendingDuplicate = nullptr;
+    bool m_viewportFocused = false;
 
     Node* m_selected = nullptr;
     Node* m_pendingDelete = nullptr;

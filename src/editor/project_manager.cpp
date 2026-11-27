@@ -122,11 +122,13 @@ bool ProjectManager::run(Project& out) {
 
         if (m_shouldOpen && m_selected >= 0 &&
             m_selected < (int)m_data.projects().size()) {
+            // Copy first: touch() re-sorts the list, so the index goes stale.
+            out = m_data.projects()[(size_t)m_selected];
             m_data.touch((size_t)m_selected);
-            out = m_data.projects().front(); 
             result = true;
             m_quit = true;
         }
+        m_shouldOpen = false;   // never let a stale request fire later
     }
 
     m_data.save_config();
@@ -137,6 +139,13 @@ bool ProjectManager::run(Project& out) {
     SDL_GL_DeleteContext(ctx);
     SDL_DestroyWindow(win);
     return result;
+}
+
+int ProjectManager::index_of(const std::string& path) {
+    auto& list = m_data.projects();
+    for (int i = 0; i < (int)list.size(); ++i)
+        if (list[i].path == path) return i;
+    return -1;
 }
 
 void ProjectManager::draw_sidebar() {
@@ -300,7 +309,7 @@ void ProjectManager::draw_new_project_dialog() {
         if (m_data.create_project(m_newName, m_newPath, m_newWithDemo,
                                   m_error, created)) {
             m_error.clear();
-            m_selected = 0;              
+            m_selected = index_of(created.path);
             ImGui::CloseCurrentPopup();
         }
     }
@@ -331,7 +340,7 @@ void ProjectManager::draw_import_dialog() {
     if (ImGui::Button("Import", ImVec2(160, 32))) {
         if (m_data.add_existing(m_importPath, m_error)) {
             m_error.clear();
-            m_selected = 0;
+            m_selected = index_of(m_importPath);
             ImGui::CloseCurrentPopup();
         }
     }

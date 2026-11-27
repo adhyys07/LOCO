@@ -4,7 +4,7 @@
 #include "drivers/gl/framebuffer.h"
 
 #include "imgui.h"
-#include "imgui_internal.h"          // for the dock-builder API
+#include "imgui_internal.h"         
 #include "backends/imgui_impl_sdl2.h"
 #include "backends/imgui_impl_opengl3.h"
 
@@ -13,6 +13,18 @@
 #include <cstring>
 
 static const char* kNodeTypes[] = { "Node2D", "Sprite2D" };
+
+// True if `ancestor` is `node` or any parent of it.
+static bool is_self_or_ancestor(const Node* ancestor, const Node* node) {
+    for (const Node* n = node; n; n = n->get_parent())
+        if (n == ancestor) return true;
+    return false;
+}
+
+bool Editor::game_wants_keyboard() const {
+    return m_initialized && m_viewportFocused &&
+           !ImGui::GetIO().WantCaptureKeyboard;
+}
 
 bool Editor::init(SDL_Window* window, void* glContext) {
     IMGUI_CHECKVERSION();
@@ -119,6 +131,8 @@ void Editor::draw_menu_bar(SceneTree& tree) {
         if (ImGui::MenuItem("New Root Node2D")) {
             auto root = std::make_unique<Node2D>();
             root->set_name("Root");
+            // Every Node* we hold points into the old tree, which dies here.
+            m_pendingDelete = m_pendingDuplicate = m_addChildTarget = nullptr;
             tree.set_root(std::move(root));
             m_selected = tree.get_root();
             log("New scene created.");
@@ -195,30 +209,15 @@ void Editor::draw_tree_node(Node* node) {
     ImGui::TextDisabled("(%s)", node->get_class());
 
     if (ImGui::BeginPopupContextItem("node_ctx")) {
-        m_selected = node;
+        m_selected = node;  
         if (ImGui::MenuItem("Add Child Node...")) {
             m_addChildTarget = node;
             m_openAddDialog = true;
         }
         if (ImGui::MenuItem("Duplicate", nullptr, false, node->get_parent() != nullptr)) {
-            if (auto* src = dynamic_cast<Node2D*>(node)) {
-                Node* copy = create_node_by_type(src->get_class());
-                if (auto* dst = dynamic_cast<Node2D*>(copy)) {
-                    dst->set_position(src->get_position() + Vector2(20, 20));
-                    dst->set_rotation(src->get_rotation());
-                    dst->set_scale(src->get_scale());
-                    dst->set_name(src->get_name() + "_copy");
-                }
-                if (auto* ss = dynamic_cast<Sprite2D*>(src)) {
-                    if (auto* ds = dynamic_cast<Sprite2D*>(copy)) {
-                        ds->set_size(ss->size_ref());
-                        ds->set_modulate(ss->modulate_ref());
-                    }
-                }
-                m_selected = node->get_parent()->add_child(
-                    std::unique_ptr<Node>(copy));
-                log("Duplicated node.");
-            }
+            // Deferred: adding to the parent now would reallocate the very
+            // children vector our caller is iterating.
+            m_pendingDuplicate = node;
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Delete", nullptr, false, node->get_parent() != nullptr)) {
@@ -250,15 +249,50 @@ void Editor::draw_scene_panel(SceneTree& tree) {
     }
     ImGui::End();
 
-    // Deferred so we never free a node mid-traversal.
-    if (m_pendingDelete) {
-        Node* parent = m_pendingDelete->get_parent();
-        if (parent) {
-            if (m_selected == m_pendingDelete) m_selected = parent;
-            log("Deleted " + m_pendingDelete->get_name());
-            parent->remove_child(m_pendingDelete);
+    apply_pending_edits();
+}
+
+void Editor::duplicate_node(Node* node) {
+    Node* parent = node->get_parent();
+    auto* src = dynamic_cast<Node2D*>(node);
+    if (!parent || !src) return;
+
+    Node* copy = create_node_by_type(src->get_class());
+    if (auto* dst = dynamic_cast<Node2D*>(copy)) {
+        dst->set_position(src->get_position() + Vector2(20, 20));
+        dst->set_rotation(src->get_rotation());
+        dst->set_scale(src->get_scale());
+        dst->set_name(src->get_name() + "_copy");
+    }
+    if (auto* ss = dynamic_cast<Sprite2D*>(src)) {
+        if (auto* ds = dynamic_cast<Sprite2D*>(copy)) {
+            ds->set_size(ss->size_ref());
+            ds->set_modulate(ss->modulate_ref());
         }
+    }
+    m_selected = parent->add_child(std::unique_ptr<Node>(copy));
+    log("Duplicated node.");
+}
+
+// Structural edits run here, after the tree has been drawn, so nothing
+// is added or freed while draw_tree_node is iterating.
+void Editor::apply_pending_edits() {
+    if (m_pendingDuplicate) {
+        duplicate_node(m_pendingDuplicate);
+        m_pendingDuplicate = nullptr;
+    }
+    if (m_pendingDelete) {
+        Node* doomed = m_pendingDelete;
         m_pendingDelete = nullptr;
+        Node* parent = doomed->get_parent();
+        if (!parent) return;
+
+        // Anything we point at inside the doomed subtree is about to dangle.
+        if (is_self_or_ancestor(doomed, m_selected))       m_selected = parent;
+        if (is_self_or_ancestor(doomed, m_addChildTarget)) m_addChildTarget = nullptr;
+
+        log("Deleted " + doomed->get_name());
+        parent->remove_child(doomed);
     }
 }
 
@@ -344,6 +378,7 @@ void Editor::draw_viewport_panel(Framebuffer& fb) {
     m_viewportW = (int)avail.x > 0 ? (int)avail.x : 1;
     m_viewportH = (int)avail.y > 0 ? (int)avail.y : 1;
     m_viewportHovered = ImGui::IsWindowHovered();
+    m_viewportFocused = ImGui::IsWindowFocused();
 
     ImGui::Image((ImTextureID)(intptr_t)fb.color_texture(),
                  ImVec2((float)m_viewportW, (float)m_viewportH),

@@ -153,12 +153,12 @@ void GLRenderingServer::emit_batch(TextureID texture) {
 void GLRenderingServer::flush() {
     if (m_queue.empty()) return;
 
-    // 1. Sort: z_index first (draw order), then texture (batch coherence).
-    //    stable_sort keeps submission order within a z/texture group.
+    // 1. Sort by z_index only. stable_sort keeps tree (submission) order
+    //    within a z level, so parents stay under their children. Sorting
+    //    by texture here would batch better but break painter's order.
     std::stable_sort(m_queue.begin(), m_queue.end(),
         [](const DrawItem& a, const DrawItem& b) {
-            if (a.z_index != b.z_index) return a.z_index < b.z_index;
-            return a.texture < b.texture;
+            return a.z_index < b.z_index;
         });
 
     // 2. Accumulate vertices, flushing only when the texture changes.

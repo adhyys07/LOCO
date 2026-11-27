@@ -16,7 +16,7 @@ public:
     bool is_paused() const { return m_paused; }
 
     void process(float dt) {
-        if (m_root) m_root->propagate_process(dt);
+        if (m_root && !m_paused) m_root->propagate_process(dt);
     }
 
     void render(RenderingServer& rs) {

@@ -1,5 +1,8 @@
 #include "main/engine.h"
 #include "core/project.h"
+#ifdef LOCO_EDITOR_ENABLED
+#include "editor/project_manager.h"
+#endif
 #include "scene/sprite2d.h"
 #include "platform/input.h"
 #include <SDL2/SDL.h>
@@ -29,8 +32,32 @@ private:
 };
 
 int main(int argc, char** argv) {
-    Engine engine("LOCO Editor", 1280, 720);
+    Project project;
+
+#ifdef LOCO_EDITOR_ENABLED
+    // 1. Launcher: pick or create a project.
+    {
+        ProjectManager pm;
+        if (!pm.run(project)) return 0;   // user closed the launcher
+    }
+#else
+    // Runtime build: no launcher, just run the game.
+    project.name = "Game";
+#endif
+
+    // 2. Editor, opened on that project.
+#ifdef LOCO_EDITOR_ENABLED
+    const std::string title = "LOCO Editor - " + project.name;
+#else
+    const std::string title = project.name;
+#endif
+    Engine engine(title, project.window_width, project.window_height);
     if (!engine.init(true)) return 1;
+
+#ifdef LOCO_EDITOR_ENABLED
+    engine.get_editor().log("Opened project: " + project.name);
+    engine.get_editor().log("Path: " + project.path);
+#endif
 
     auto root = std::make_unique<Node2D>();
     root->set_name("Root");
