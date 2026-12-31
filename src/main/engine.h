@@ -14,7 +14,7 @@ class Engine {
 public:
     Engine(const std::string& title, int width, int height);
     ~Engine();
-    bool init(bool enable_editor = true);
+    bool init(bool enable_editor = true, bool vsync = true);
     void run();
     SceneTree& get_tree() { return m_tree; }
 #ifdef LOCO_EDITOR_ENABLED

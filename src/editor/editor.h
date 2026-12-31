@@ -22,6 +22,7 @@ public:
     int viewport_width() const  { return m_viewportW; }
     int viewport_height() const { return m_viewportH; }
     bool game_wants_keyboard() const;
+    void set_scene_path(const std::string& path) { m_scenePath = path; }
 
 private:
     void draw_menu_bar(SceneTree& tree);
@@ -51,6 +52,9 @@ private:
     bool m_initialized = false;
     bool m_firstLayout = true;
     bool m_showDemo = false;
+    std::string m_scenePath;
+    std::string m_playSnapshot;
+    bool m_hasPlaySnapshot = false;
 
     std::vector<std::string> m_log;
 };

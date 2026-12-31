@@ -11,7 +11,11 @@ public:
     void set_root(std::unique_ptr<Node> root) {
         m_root = std::move(root);
         m_physics.sync(m_root.get());   
-        if (m_root) m_root->propagate_ready();
+        if (m_root) {
+            Node::MutationScope scope;
+            m_root->propagate_ready();
+        }
+        m_physics.sync(m_root.get());
     }
     Node* get_root() const { return m_root.get(); }
 
@@ -24,8 +28,16 @@ public:
     void process(float dt) {
         if (!m_root || m_paused) return;
         m_physics.sync(m_root.get());     
-        m_root->propagate_process(dt);
-        m_physics.step(dt);               
+        {
+            Node::MutationScope scope;
+            m_root->propagate_process(dt);
+        }
+        m_physics.sync(m_root.get());
+        {
+            Node::MutationScope scope;
+            m_physics.step(dt);
+        }
+        m_physics.sync(m_root.get());
     }
 
     void render(RenderingServer& rs) {

@@ -37,7 +37,7 @@ void ProjectManager::apply_theme() {
     s.ItemSpacing    = ImVec2(8, 8);
 }
 
-bool ProjectManager::run(Project& out) {
+bool ProjectManager::run(Project& out, bool force_project_manager) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) return false;
 
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
@@ -78,6 +78,16 @@ bool ProjectManager::run(Project& out) {
     }
 
     bool result = false;
+
+    if (!force_project_manager && m_data.settings().restore_last_project &&
+        !m_data.projects().empty()) {
+
+        out = m_data.projects().front();
+        m_data.touch(0);
+
+        result = true;
+        m_quit = true;
+    }
 
     while (!m_quit) {
         SDL_Event e;

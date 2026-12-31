@@ -4,7 +4,7 @@
 
 class ProjectManager {
 public:
-	bool run(Project& out);
+	bool run(Project& out, bool force_project_manager = false);
 
 private:
     void draw_sidebar();

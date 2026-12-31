@@ -4,6 +4,15 @@
 #include <memory>
 class Node {
 public:
+    class MutationScope {
+    public:
+        MutationScope() { ++s_mutationDepth; }
+        ~MutationScope() {
+            if (--s_mutationDepth == 0) flush_removals();
+        }
+        MutationScope(const MutationScope&) = delete;
+        MutationScope& operator=(const MutationScope&) = delete;
+    };
     virtual ~Node() = default;
     virtual const char* get_class() const { return "Node"; }
 
@@ -21,7 +30,14 @@ public:
     // its delete button; games need it for despawning.
     bool remove_child(Node* child) {
         for (auto it = m_children.begin(); it != m_children.end(); ++it) {
-            if (it->get() == child) { m_children.erase(it); return true; }
+            if (it->get() == child) {
+                if (s_mutationDepth) {
+                    s_pendingRemovals.push_back({this, child, m_lifetime});
+                } else {
+                    m_children.erase(it);
+                }
+                return true;
+            }
         }
         return false;
     }
@@ -39,12 +55,33 @@ public:
 
     void propagate_ready() {
         _ready();
-        for (auto& c : m_children) c->propagate_ready();
+        std::vector<Node*> children;
+        for (auto& c : m_children) children.push_back(c.get());
+        for (Node* c : children) c->propagate_ready();
     }
     void propagate_process(float dt) {
         _process(dt);
-        for (auto& c : m_children) c->propagate_process(dt);
+        std::vector<Node*> children;
+        for (auto& c : m_children) children.push_back(c.get());
+        for (Node* c : children) c->propagate_process(dt);
     }
+
+private:
+    struct PendingRemoval {
+        Node* parent;
+        Node* child;
+        std::weak_ptr<int> parentLifetime;
+    };
+    static void flush_removals() {
+        auto pending = std::move(s_pendingRemovals);
+        s_pendingRemovals.clear();
+        for (const auto& removal : pending)
+            if (!removal.parentLifetime.expired())
+                removal.parent->remove_child(removal.child);
+    }
+    inline static int s_mutationDepth = 0;
+    inline static std::vector<PendingRemoval> s_pendingRemovals;
+    std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
 
 protected:
     std::string m_name = "Node";

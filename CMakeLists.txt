@@ -34,6 +34,7 @@ add_library(loco_runtime STATIC
     src/drivers/gl/framebuffer.cpp
     src/drivers/gl/gl_rendering_server.cpp
     src/main/engine.cpp
+    src/scene/scene_io.cpp
     src/physics/collision.cpp
     src/physics/physics_world.cpp
     src/physics/physics_debug.cpp
@@ -74,3 +75,10 @@ file(GLOB_RECURSE LOCO_ALL_SOURCES src/*.h src/*.cpp)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src FILES ${LOCO_ALL_SOURCES})
 
 message(STATUS "LOCO ${PROJECT_VERSION} - editor: ${LOCO_BUILD_EDITOR}")
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(loco_scene_tests tests/scene_io_test.cpp)
+    target_link_libraries(loco_scene_tests PRIVATE loco_runtime)
+    add_test(NAME loco_scene_tests COMMAND loco_scene_tests)
+endif()

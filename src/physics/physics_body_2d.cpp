@@ -18,6 +18,8 @@ void CharacterBody2D::move_and_slide(float dt) {
     steps = std::clamp(steps, 1, 16);
     Vector2 step = motion * (1.0f / (float)steps);
     const float floorCos = std::cos(floor_max_angle);
+    const Vector2 upDirection = up_direction.length_squared() > 0.000001f
+        ? up_direction.normalized() : Vector2(0.0f, -1.0f);
 
     for (int s = 0; s < steps; ++s) {
         set_global_position(get_global_position() + step);
@@ -27,7 +29,7 @@ void CharacterBody2D::move_and_slide(float dt) {
             if (!world->deepest_penetration(*this, c)) break;
             set_global_position(get_global_position() + c.normal * c.depth);
 
-            float up = c.normal.dot(up_direction);
+            float up = c.normal.dot(upDirection);
             bool floor = up >= floorCos, ceiling = up <= -floorCos;
             if (floor)        { m_onFloor = true; m_floorNormal = c.normal; }
             else if (ceiling) m_onCeiling = true;

@@ -1,6 +1,7 @@
 #include "editor/editor.h"
 #include "scene/node2d.h"
 #include "scene/sprite2d.h"
+#include "scene/scene_io.h"
 #include "drivers/gl/framebuffer.h"
 
 #include "imgui.h"
@@ -12,6 +13,7 @@
 #include <SDL2/SDL.h>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 
 
 static const char* kNodeTypes[] = {
@@ -148,7 +150,7 @@ void Editor::draw_menu_bar(SceneTree& tree) {
     if (!ImGui::BeginMainMenuBar()) return;
 
     if (ImGui::BeginMenu("Scene")) {
-        if (ImGui::MenuItem("New Root Node2D")) {
+        if (ImGui::MenuItem("New Root Node2D", nullptr, false, !m_hasPlaySnapshot)) {
             auto root = std::make_unique<Node2D>();
             root->set_name("Root");
             // Every Node* we hold points into the old tree, which dies here.
@@ -158,8 +160,21 @@ void Editor::draw_menu_bar(SceneTree& tree) {
             log("New scene created.");
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Save Scene", "Ctrl+S", false, false)) {}
-        if (ImGui::MenuItem("Open Scene", "Ctrl+O", false, false)) {}
+        if (ImGui::MenuItem("Save Scene", nullptr, false, !m_scenePath.empty() && !m_hasPlaySnapshot)) {
+            std::string error;
+            if (SceneIO::save(tree.get_root(), m_scenePath, error)) log("Scene saved: " + m_scenePath);
+            else log("Save failed: " + error);
+        }
+        if (ImGui::MenuItem("Open Scene", nullptr, false, !m_scenePath.empty() && !m_hasPlaySnapshot)) {
+            std::string error;
+            auto root = SceneIO::load(m_scenePath, error);
+            if (root) {
+                m_pendingDelete = m_pendingDuplicate = m_addChildTarget = m_selected = nullptr;
+                tree.set_root(std::move(root));
+                m_selected = tree.get_root();
+                log("Scene opened: " + m_scenePath);
+            } else log("Open failed: " + error);
+        }
         ImGui::EndMenu();
     }
 
@@ -198,13 +213,31 @@ void Editor::draw_toolbar(SceneTree& tree) {
     ImGui::Begin("Toolbar");
     bool paused = tree.is_paused();
     if (ImGui::Button(paused ? "> Play" : "|| Pause", ImVec2(90, 0))) {
-        tree.set_paused(!paused);
-        log(paused ? "Playing." : "Paused.");
+        if (paused && !m_hasPlaySnapshot) {
+            std::string error;
+            if (SceneIO::serialize(tree.get_root(), m_playSnapshot, error)) m_hasPlaySnapshot = true;
+            else log("Cannot play: " + error);
+        }
+        if (!paused || m_hasPlaySnapshot) {
+            tree.set_paused(!paused);
+            log(paused ? "Playing." : "Paused.");
+        }
     }
     ImGui::SameLine();
     if (ImGui::Button("Stop", ImVec2(70, 0))) {
         tree.set_paused(true);
-        log("Stopped.");
+        if (m_hasPlaySnapshot) {
+            std::string error;
+            auto root = SceneIO::deserialize(m_playSnapshot, error);
+            if (root) {
+                m_pendingDelete = m_pendingDuplicate = m_addChildTarget = m_selected = nullptr;
+                tree.set_root(std::move(root));
+                m_selected = tree.get_root();
+                m_hasPlaySnapshot = false;
+                m_playSnapshot.clear();
+                log("Stopped; scene restored.");
+            } else log("Could not restore scene: " + error);
+        }
     }
     ImGui::SameLine();
     ImGui::TextDisabled("|");
@@ -273,29 +306,125 @@ void Editor::draw_scene_panel(SceneTree& tree) {
 }
 
 void Editor::duplicate_node(Node* node) {
-    Node* parent = node->get_parent();
-    auto* src = dynamic_cast<Node2D*>(node);
-    if (!parent || !src) return;
+    if (!node || !node->get_parent()) {
+        return;
+    }
 
-    Node* copy = create_node_by_type(src->get_class());
-    if (auto* dst = dynamic_cast<Node2D*>(copy)) {
-        dst->set_position(src->get_position() + Vector2(20, 20));
-        dst->set_rotation(src->get_rotation());
-        dst->set_scale(src->get_scale());
-        dst->set_name(src->get_name() + "_copy");
-    }
-    if (auto* ss = dynamic_cast<Sprite2D*>(src)) {
-        if (auto* ds = dynamic_cast<Sprite2D*>(copy)) {
-            ds->set_size(ss->size_ref());
-            ds->set_modulate(ss->modulate_ref());
+    Node* parent = node->get_parent();
+
+    std::function<std::unique_ptr<Node>(Node*)> clone_subtree;
+
+    clone_subtree = [&](Node* source) -> std::unique_ptr<Node> {
+        if (!source) {
+            return nullptr;
         }
+
+        const char* type = source->get_class();
+
+        const bool supported =
+            std::strcmp(type, "Node2D") == 0 ||
+            std::strcmp(type, "Sprite2D") == 0 ||
+            std::strcmp(type, "StaticBody2D") == 0 ||
+            std::strcmp(type, "RigidBody2D") == 0 ||
+            std::strcmp(type, "CharacterBody2D") == 0 ||
+            std::strcmp(type, "Area2D") == 0;
+
+        if (!supported) {
+            return nullptr;
+        }
+
+        std::unique_ptr<Node> copy(create_node_by_type(type));
+        copy->set_name(source->get_name());
+
+        auto* source2D = dynamic_cast<Node2D*>(source);
+        auto* copy2D = dynamic_cast<Node2D*>(copy.get());
+
+        if (source2D && copy2D) {
+            copy2D->set_position(source2D->get_position());
+            copy2D->set_rotation(source2D->get_rotation());
+            copy2D->set_scale(source2D->get_scale());
+            copy2D->set_visible(source2D->is_visible());
+            copy2D->set_z_index(source2D->get_z_index());
+        }
+
+        auto* sourceSprite = dynamic_cast<Sprite2D*>(source);
+        auto* copySprite = dynamic_cast<Sprite2D*>(copy.get());
+
+        if (sourceSprite && copySprite) {
+            copySprite->set_size(sourceSprite->size_ref());
+            copySprite->set_modulate(sourceSprite->modulate_ref());
+            copySprite->set_texture(sourceSprite->get_texture());
+            copySprite->set_region(sourceSprite->get_region());
+        }
+
+        auto* sourceBody = dynamic_cast<CollisionObject2D*>(source);
+        auto* copyBody = dynamic_cast<CollisionObject2D*>(copy.get());
+
+        if (sourceBody && copyBody) {
+            copyBody->shape = sourceBody->shape;
+            copyBody->shape_offset = sourceBody->shape_offset;
+            copyBody->collision_layer = sourceBody->collision_layer;
+            copyBody->collision_mask = sourceBody->collision_mask;
+            copyBody->friction = sourceBody->friction;
+            copyBody->bounce = sourceBody->bounce;
+            copyBody->disabled = sourceBody->disabled;
+        }
+
+        auto* sourceRigid = dynamic_cast<RigidBody2D*>(source);
+        auto* copyRigid = dynamic_cast<RigidBody2D*>(copy.get());
+
+        if (sourceRigid && copyRigid) {
+            copyRigid->mass = sourceRigid->mass;
+            copyRigid->gravity_scale = sourceRigid->gravity_scale;
+            copyRigid->linear_damp = sourceRigid->linear_damp;
+            copyRigid->linear_velocity = sourceRigid->linear_velocity;
+        }
+
+        auto* sourceCharacter = dynamic_cast<CharacterBody2D*>(source);
+        auto* copyCharacter = dynamic_cast<CharacterBody2D*>(copy.get());
+
+        if (sourceCharacter && copyCharacter) {
+            copyCharacter->velocity = sourceCharacter->velocity;
+            copyCharacter->up_direction = sourceCharacter->up_direction;
+            copyCharacter->floor_max_angle =
+                sourceCharacter->floor_max_angle;
+            copyCharacter->max_slides = sourceCharacter->max_slides;
+            copyCharacter->push_rigid_bodies =
+                sourceCharacter->push_rigid_bodies;
+        }
+
+        for (const auto& child : source->get_children()) {
+            auto childCopy = clone_subtree(child.get());
+
+            if (!childCopy) {
+                return nullptr;
+            }
+
+            copy->add_child(std::move(childCopy));
+        }
+
+        return copy;
+    };
+
+    std::unique_ptr<Node> copy = clone_subtree(node);
+
+    if (!copy) {
+        log("Duplicate failed: the subtree contains an unsupported node type.");
+        return;
     }
-    m_selected = parent->add_child(std::unique_ptr<Node>(copy));
-    log("Duplicated node.");
+
+    copy->set_name(node->get_name() + "_copy");
+
+    if (auto* copy2D = dynamic_cast<Node2D*>(copy.get())) {
+        copy2D->set_position(
+            copy2D->get_position() + Vector2(20.0f, 20.0f)
+        );
+    }
+
+    m_selected = parent->add_child(std::move(copy));
+    log("Duplicated node and its children.");
 }
 
-// Structural edits run here, after the tree has been drawn, so nothing
-// is added or freed while draw_tree_node is iterating.
 void Editor::apply_pending_edits() {
     if (m_pendingDuplicate) {
         duplicate_node(m_pendingDuplicate);
@@ -384,6 +513,167 @@ void Editor::draw_inspector_panel() {
         if (ImGui::CollapsingHeader("Sprite2D", ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::DragFloat2("Size", &sprite->size_ref().x, 1.0f, 1.0f, 4096.0f);
             ImGui::ColorEdit4("Modulate", &sprite->modulate_ref().r);
+        }
+    }
+
+    if (auto* body = dynamic_cast<CollisionObject2D*>(m_selected)) {
+        if (ImGui::CollapsingHeader(
+                "Collision",
+                ImGuiTreeNodeFlags_DefaultOpen)) {
+
+            ImGui::Checkbox("Disabled", &body->disabled);
+
+            const char* shapeTypes[] = {
+                "Box",
+                "Circle"
+            };
+
+            int shapeType = body->shape.type == ShapeType::Box ? 0 : 1;
+
+            if (ImGui::Combo(
+                    "Shape",
+                    &shapeType,
+                    shapeTypes,
+                    IM_ARRAYSIZE(shapeTypes))) {
+                body->shape.type =
+                    shapeType == 0 ? ShapeType::Box : ShapeType::Circle;
+            }
+
+            ImGui::DragFloat2(
+                "Shape Offset",
+                &body->shape_offset.x,
+                1.0f
+            );
+
+            if (body->shape.type == ShapeType::Box) {
+                ImGui::DragFloat2(
+                    "Half Extents",
+                    &body->shape.half_extents.x,
+                    0.5f,
+                    0.01f,
+                    4096.0f
+                );
+            } else {
+                ImGui::DragFloat(
+                    "Radius",
+                    &body->shape.radius,
+                    0.5f,
+                    0.01f,
+                    4096.0f
+                );
+            }
+
+            ImGui::InputScalar(
+                "Collision Layer",
+                ImGuiDataType_U32,
+                &body->collision_layer
+            );
+
+            ImGui::InputScalar(
+                "Collision Mask",
+                ImGuiDataType_U32,
+                &body->collision_mask
+            );
+
+            ImGui::DragFloat(
+                "Friction",
+                &body->friction,
+                0.01f,
+                0.0f,
+                1.0f
+            );
+
+            ImGui::DragFloat(
+                "Bounce",
+                &body->bounce,
+                0.01f,
+                0.0f,
+                1.0f
+            );
+        }
+    }
+
+    if (auto* rigid = dynamic_cast<RigidBody2D*>(m_selected)) {
+        if (ImGui::CollapsingHeader(
+                "Rigid Body",
+                ImGuiTreeNodeFlags_DefaultOpen)) {
+
+            ImGui::DragFloat(
+                "Mass",
+                &rigid->mass,
+                0.1f,
+                0.0f,
+                10000.0f
+            );
+
+            ImGui::DragFloat(
+                "Gravity Scale",
+                &rigid->gravity_scale,
+                0.01f,
+                -10.0f,
+                10.0f
+            );
+
+            ImGui::DragFloat(
+                "Linear Damp",
+                &rigid->linear_damp,
+                0.01f,
+                0.0f,
+                100.0f
+            );
+
+            ImGui::DragFloat2(
+                "Linear Velocity",
+                &rigid->linear_velocity.x,
+                1.0f
+            );
+        }
+    }
+
+    if (auto* character = dynamic_cast<CharacterBody2D*>(m_selected)) {
+        if (ImGui::CollapsingHeader(
+                "Character Body",
+                ImGuiTreeNodeFlags_DefaultOpen)) {
+
+            ImGui::DragFloat2(
+                "Velocity",
+                &character->velocity.x,
+                1.0f
+            );
+
+            ImGui::DragFloat2(
+                "Up Direction",
+                &character->up_direction.x,
+                0.01f,
+                -1.0f,
+                1.0f
+            );
+
+            float angleDegrees =
+                character->floor_max_angle * 57.2957795f;
+
+            if (ImGui::DragFloat(
+                    "Floor Max Angle",
+                    &angleDegrees,
+                    0.5f,
+                    0.0f,
+                    90.0f)) {
+                character->floor_max_angle =
+                    angleDegrees / 57.2957795f;
+            }
+
+            ImGui::DragInt(
+                "Max Slides",
+                &character->max_slides,
+                1.0f,
+                1,
+                32
+            );
+
+            ImGui::Checkbox(
+                "Push Rigid Bodies",
+                &character->push_rigid_bodies
+            );
         }
     }
 

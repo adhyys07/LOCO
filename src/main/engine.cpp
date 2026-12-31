@@ -20,7 +20,7 @@ Engine::~Engine() {
     SDL_Quit();
 }
 
-bool Engine::init(bool enable_editor) {
+bool Engine::init(bool enable_editor, bool vsync) {
     m_editorEnabled = enable_editor;
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::cerr << "SDL_Init failed: " << SDL_GetError() << std::endl;
@@ -44,7 +44,11 @@ bool Engine::init(bool enable_editor) {
         std::cerr << "SDL_GL_CreateContext failed: " << SDL_GetError() << std::endl;
         return false;
     }
-    SDL_GL_SetSwapInterval(1);
+    if (SDL_GL_SetSwapInterval(vsync ? 1 : 0) != 0) {
+    std::cerr << "Could not set VSync: "
+              << SDL_GetError()
+              << std::endl;
+    }
 
     glewExperimental = GL_TRUE;
     GLenum status = glewInit();

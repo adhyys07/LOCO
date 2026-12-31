@@ -11,6 +11,7 @@ public:
     void set_modulate(const Color& c) { m_modulate = c; }
     void set_region(const Rect2& r) { m_region = r; }
     TextureID get_texture() const { return m_texture; }
+    const Rect2& get_region() const { return m_region; }
 
     Vector2& size_ref() { return m_size; }
     Color&   modulate_ref() { return m_modulate; }
