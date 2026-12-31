@@ -27,6 +27,12 @@ public:
         return p ? p->get_global_transform() * get_transform() : get_transform();
     }
 
+    Vector2 get_global_position() const { return get_global_transform().origin; }
+    void set_global_position(const Vector2& p) {
+        Node2D* parent = dynamic_cast<Node2D*>(m_parent);
+        m_position = parent ? parent->get_global_transform().affine_inverse().xform(p) : p;
+    }
+
     void set_z_index(int z) { m_z_index = z; }
     int get_z_index() const { return m_z_index; }
     int& z_index_ref() { return m_z_index; }

@@ -62,9 +62,10 @@ bool Engine::init(bool enable_editor) {
         m_editorEnabled = false;
     }
 #else
-    m_editorEnabled = false;   // editor not compiled into this build
+    m_editorEnabled = false;   
 #endif
     if (!m_editorEnabled) m_tree.set_paused(false);
+    m_tree.debug_collisions_ref() = m_editorEnabled;   
     return true;
 }
 

@@ -7,14 +7,22 @@
 #include "imgui_internal.h"         
 #include "backends/imgui_impl_sdl2.h"
 #include "backends/imgui_impl_opengl3.h"
+#include "physics/physics_body_2d.h"
 
 #include <SDL2/SDL.h>
 #include <cstdio>
 #include <cstring>
 
-static const char* kNodeTypes[] = { "Node2D", "Sprite2D" };
 
-// True if `ancestor` is `node` or any parent of it.
+static const char* kNodeTypes[] = {
+    "Node2D",
+    "Sprite2D",
+    "StaticBody2D",
+    "RigidBody2D",
+    "CharacterBody2D",
+    "Area2D"
+};
+
 static bool is_self_or_ancestor(const Node* ancestor, const Node* node) {
     for (const Node* n = node; n; n = n->get_parent())
         if (n == ancestor) return true;
@@ -67,15 +75,27 @@ void Editor::log(const std::string& msg) {
 }
 
 Node* Editor::create_node_by_type(const char* type) {
+    std::unique_ptr<Node> node;
+
     if (std::strcmp(type, "Sprite2D") == 0) {
-        auto s = std::make_unique<Sprite2D>();
-        s->set_name("Sprite2D");
-        s->set_size({64, 64});
-        return s.release();
+        auto sprite = std::make_unique<Sprite2D>();
+        sprite->set_size({64.0f, 64.0f});
+        node = std::move(sprite);
+    } else if (std::strcmp(type, "StaticBody2D") == 0) {
+        node = std::make_unique<StaticBody2D>();
+    } else if (std::strcmp(type, "RigidBody2D") == 0) {
+        node = std::make_unique<RigidBody2D>();
+    } else if (std::strcmp(type, "CharacterBody2D") == 0) {
+        node = std::make_unique<CharacterBody2D>();
+    } else if (std::strcmp(type, "Area2D") == 0) {
+        node = std::make_unique<Area2D>();
+    } else {
+        node = std::make_unique<Node2D>();
+        type = "Node2D";
     }
-    auto n = std::make_unique<Node2D>();
-    n->set_name("Node2D");
-    return n.release();
+
+    node->set_name(type);
+    return node.release();
 }
 
 void Editor::draw_dockspace() {

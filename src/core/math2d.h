@@ -9,8 +9,14 @@ struct Vector2 {
     Vector2 operator+(const Vector2& o) const { return {x + o.x, y + o.y}; }
     Vector2 operator-(const Vector2& o) const { return {x - o.x, y - o.y}; }
     Vector2 operator*(float s) const { return {x * s, y * s}; }
+    Vector2 operator/(float s) const { return {x / s, y / s}; }
+    Vector2 operator-() const { return {-x, -y}; }
     Vector2& operator+=(const Vector2& o) { x += o.x; y += o.y; return *this; }
+    Vector2& operator-=(const Vector2& o) { x -= o.x; y -= o.y; return *this; }
+    Vector2& operator*=(float s) { x *= s; y *= s; return *this; }
 
+    float dot(const Vector2& o) const { return x * o.x + y * o.y; }
+    float length_squared() const { return x * x + y * y; }
     float length() const { return std::sqrt(x * x + y * y); }
     Vector2 normalized() const {
         float l = length();
@@ -44,6 +50,17 @@ struct Transform2D {
         r.col_y  = Vector2(col_x.x * o.col_y.x + col_y.x * o.col_y.y,
                            col_x.y * o.col_y.x + col_y.y * o.col_y.y);
         r.origin = xform(o.origin);
+        return r;
+    }
+
+    Transform2D affine_inverse() const {
+        float det = col_x.x * col_y.y - col_y.x * col_x.y;
+        float id = det != 0.0f ? 1.0f / det : 0.0f;
+        Transform2D r;
+        r.col_x = Vector2( col_y.y * id, -col_x.y * id);
+        r.col_y = Vector2(-col_y.x * id,  col_x.x * id);
+        r.origin = Vector2(-(r.col_x.x * origin.x + r.col_y.x * origin.y),
+                           -(r.col_x.y * origin.x + r.col_y.y * origin.y));
         return r;
     }
 };

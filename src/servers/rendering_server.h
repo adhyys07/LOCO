@@ -25,6 +25,7 @@ public:
     virtual void flush() = 0;
     virtual TextureID white_texture() const = 0;
     virtual void set_viewport(int w, int h) = 0;
+    virtual TextureID create_texture(const unsigned char* rgba, int w, int h) = 0;
 
 protected:
     std::vector<DrawItem> m_queue;

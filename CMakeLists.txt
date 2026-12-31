@@ -34,6 +34,10 @@ add_library(loco_runtime STATIC
     src/drivers/gl/framebuffer.cpp
     src/drivers/gl/gl_rendering_server.cpp
     src/main/engine.cpp
+    src/physics/collision.cpp
+    src/physics/physics_world.cpp
+    src/physics/physics_debug.cpp
+    src/physics/physics_body_2d.cpp
 )
 
 target_include_directories(loco_runtime PUBLIC

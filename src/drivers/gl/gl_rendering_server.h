@@ -21,7 +21,7 @@ public:
     TextureID white_texture() const override { return m_whiteTexture; }
     void set_viewport(int w, int h) override;
 
-    TextureID create_texture(const unsigned char* pixels, int w, int h);
+    TextureID create_texture(const unsigned char* pixels, int w, int h) override;
 
 private:
     void emit_batch(TextureID texture);
